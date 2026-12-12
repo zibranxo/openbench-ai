@@ -2,11 +2,43 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
+from importlib import resources
 from pathlib import Path
 from typing import Any
 
 from openbench.dataset import DatasetLoader
+
+
+def bundled_datasets_dir() -> Path | None:
+    """Return the bundled datasets directory via ``importlib.resources`` (or editable checkout fallback)."""
+    try:
+        pkg_datasets = resources.files("openbench").joinpath("datasets")
+        if pkg_datasets.is_dir():
+            candidate = Path(os.fspath(pkg_datasets))
+            if candidate.is_dir():
+                return candidate
+    except (FileNotFoundError, ModuleNotFoundError, NotADirectoryError, TypeError):
+        pass
+    repo_datasets = Path(__file__).resolve().parent.parent.parent / "datasets"
+    if repo_datasets.is_dir():
+        return repo_datasets
+    return None
+
+
+def resolve_dataset_path(path: str | Path) -> Path:
+    """Return ``Path(path)`` if it exists on disk, or fall back to bundled ``datasets/...``."""
+    target = Path(path)
+    if target.exists() or target.is_absolute():
+        return target
+    if target.parts and target.parts[0] == "datasets":
+        bundled = bundled_datasets_dir()
+        if bundled is not None:
+            candidate = bundled.joinpath(*target.parts[1:])
+            if candidate.exists():
+                return candidate
+    return target
 
 
 @dataclass(frozen=True)
@@ -46,10 +78,11 @@ class DatasetCatalog:
         if datasets_root is not None:
             self.root = Path(datasets_root)
         else:
-            # Default to repository's `datasets/` directory relative to package location or CWD
-            pkg_repo_root = Path(__file__).resolve().parent.parent.parent / "datasets"
             cwd_datasets = Path.cwd() / "datasets"
-            self.root = pkg_repo_root if pkg_repo_root.exists() else cwd_datasets
+            if cwd_datasets.is_dir():
+                self.root = cwd_datasets
+            else:
+                self.root = bundled_datasets_dir() or cwd_datasets
 
     def list_datasets(
         self,
@@ -128,7 +161,7 @@ class DatasetCatalog:
         difficulty: str | None = None,
     ) -> dict[str, Any]:
         """Compute comprehensive statistics for a dataset file or directory."""
-        target = Path(path)
+        target = resolve_dataset_path(path)
         dataset = DatasetLoader.load(
             target,
             categories=[category] if category else None,

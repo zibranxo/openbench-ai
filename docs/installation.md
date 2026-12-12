@@ -23,6 +23,8 @@ python -m pip install -e ".[dev]"
 python -m pip install -e .
 ```
 
+Wheel installs (`pip install openbench-ai`) also bundle the built-in `datasets/` catalog, so `openbench list-datasets` and examples referencing `datasets/...` work from any directory (a local `datasets/` folder in the current directory still takes precedence).
+
 ## 3. Verify CLI & Package Import
 
 ```bash

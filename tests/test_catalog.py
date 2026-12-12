@@ -74,3 +74,67 @@ def test_catalog_inspect_and_compute_stats() -> None:
     assert stats["records_with_structured_validation"] == 20
     assert stats["records_with_rationale"] >= 8
     assert stats["prompt_char_length"]["min"] > 0
+
+
+def test_catalog_uses_bundled_datasets_from_empty_directory(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """DatasetCatalog() and DatasetLoader.load('datasets/...') work from an empty directory."""
+    monkeypatch.chdir(tmp_path)
+    entries = DatasetCatalog().list_datasets()
+    assert len(entries) >= 12
+    assert any("reasoning" in e.categories for e in entries)
+
+    ds = DatasetLoader.load("datasets/reasoning/sample.jsonl")
+    assert len(ds) == 20
+
+
+def test_catalog_explicit_root_and_cwd_datasets_precedence(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Explicit datasets_root wins over CWD datasets/, which wins over bundled datasets."""
+    import json
+    from importlib import resources as importlib_resources
+
+    import openbench.catalog as catalog_mod
+
+    # Simulate an installed wheel package directory via importlib.resources.
+    pkg_dir = tmp_path / "site_pkg" / "openbench"
+    bundled = pkg_dir / "datasets" / "reasoning"
+    bundled.mkdir(parents=True)
+    (bundled / "sample.jsonl").write_text(
+        json.dumps({"id": "pkg_1", "category": "reasoning", "prompt": "p?", "expected_answer": "a"}) + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(importlib_resources, "files", lambda _pkg: pkg_dir)
+    monkeypatch.setattr(catalog_mod.resources, "files", lambda _pkg: pkg_dir)
+
+    work = tmp_path / "empty_cwd"
+    work.mkdir()
+    monkeypatch.chdir(work)
+    entries_pkg = DatasetCatalog().list_datasets()
+    assert [e.total_records for e in entries_pkg] == [1]
+    assert entries_pkg[0].relative_path.replace("\\", "/") == "datasets/reasoning/sample.jsonl"
+
+    # A local datasets/ directory in CWD overrides the bundled copy.
+    local_dir = work / "datasets" / "custom"
+    local_dir.mkdir(parents=True)
+    (local_dir / "local.jsonl").write_text(
+        json.dumps({"id": "loc_1", "category": "custom", "prompt": "p?", "expected_answer": "a"}) + "\n",
+        encoding="utf-8",
+    )
+    entries_cwd = DatasetCatalog().list_datasets()
+    assert [list(e.categories) for e in entries_cwd] == [["custom"]]
+
+    # An explicit datasets_root wins over both CWD and bundled copies.
+    explicit = tmp_path / "explicit_ds"
+    explicit.mkdir()
+    (explicit / "exp.jsonl").write_text(
+        json.dumps({"id": "exp_1", "category": "expcat", "prompt": "p?", "expected_answer": "a"}) + "\n",
+        encoding="utf-8",
+    )
+    entries_exp = DatasetCatalog(explicit).list_datasets()
+    assert [list(e.categories) for e in entries_exp] == [["expcat"]]
+

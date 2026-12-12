@@ -217,7 +217,15 @@ jobs:
           import glob, zipfile
           wheel = glob.glob("dist/*.whl")[0]
           names = zipfile.ZipFile(wheel).namelist()
-          for required in ("openbench/quality_notes.json", "openbench/py.typed", "openbench/stats/variability.py", "openbench/paired.py", "openbench/preferences.py", "openbench/quality.py"):
+          for required in (
+              "openbench/quality_notes.json",
+              "openbench/py.typed",
+              "openbench/datasets/reasoning/sample.jsonl",
+              "openbench/stats/variability.py",
+              "openbench/paired.py",
+              "openbench/preferences.py",
+              "openbench/quality.py",
+          ):
               assert required in names, required
           meta = zipfile.ZipFile(wheel).read([n for n in names if n.endswith("METADATA")][0]).decode()
           assert "Version: 0.5.1" in meta
@@ -231,3 +239,9 @@ jobs:
           /tmp/wheelenv/bin/openbench --version
           /tmp/wheelenv/bin/openbench validate-dataset datasets/ --quality-checks
           /tmp/wheelenv/bin/python -c "import openbench.quality as q; print(len(q.load_review_notes()))"
+          mkdir -p /tmp/wheeltest
+          (
+            cd /tmp/wheeltest
+            /tmp/wheelenv/bin/openbench list-datasets --format json | /tmp/wheelenv/bin/python -c "import json, sys; entries = json.load(sys.stdin); assert len(entries) >= 12, entries; print('bundled wheel datasets:', len(entries))"
+            /tmp/wheelenv/bin/openbench validate-dataset datasets/ --quality-checks
+          )
